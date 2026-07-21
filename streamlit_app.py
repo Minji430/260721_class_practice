@@ -1,67 +1,61 @@
 import streamlit as st
 import pandas as pd
-import plotly.express as px
+from pathlib import Path
+
+DATA_PATH = Path(__file__).parent / 'data' / 'SeoulBikeData.csv'
 
 st.set_page_config(
-    page_title='CSV Plotter',
-    page_icon=':bar_chart:',
+    page_title='Seoul Bike Data 요약',
+    page_icon=':bike:',
 )
 
-st.title('CSV 파일 업로드 및 Plotly 시각화')
-st.write('CSV 파일을 업로드하면 숫자형 변수를 선택하여 Plotly 그래프로 시각화합니다.')
+st.title('Seoul Bike Data 요약')
+st.write('`data/SeoulBikeData.csv` 파일을 읽어서 한글로 요약한 정보를 표시합니다.')
 
-uploaded_file = st.file_uploader('CSV 파일을 업로드하세요', type=['csv'])
-if uploaded_file is not None:
-    try:
-        df = pd.read_csv(uploaded_file)
-    except Exception as e:
-        st.error(f'CSV 파일을 읽는 중 오류가 발생했습니다: {e}')
+
+def load_seoul_bike_data(path: Path) -> pd.DataFrame:
+    encodings = ['cp949', 'euc-kr', 'latin1', 'utf-8']
+    last_error = None
+
+    for encoding in encodings:
+        try:
+            return pd.read_csv(path, encoding=encoding)
+        except Exception as e:
+            last_error = e
+            continue
+
+    raise last_error
+
+
+try:
+    df = load_seoul_bike_data(DATA_PATH)
+except Exception as e:
+    st.error(f'CSV 파일을 읽는 중 오류가 발생했습니다: {e}')
+else:
+    st.subheader('기본 정보')
+    st.write('이 데이터셋은 서울시 자전거 대여 기록을 담고 있으며, 총 8,760개의 행과 14개의 열로 구성되어 있습니다. 주요 열로는 일시를 나타내는 `Date`, 시간 정보인 `Hour`, 대여량을 나타내는 `Rented Bike Count`, 기온과 습도, 풍속, 가시거리, 이슬점 온도, 일사량 등의 기상 정보, 강수량과 적설량, 계절 정보인 `Seasons`, 공휴일 여부인 `Holiday`, 운영일 여부인 `Functioning Day`가 포함되어 있습니다.')
+
+    st.subheader('숫자형 변수 통계 요약')
+    numeric_df = df.select_dtypes(include=['number'])
+    if not numeric_df.empty:
+        st.dataframe(numeric_df.describe().T)
     else:
-        st.subheader('업로드된 데이터 미리보기')
-        st.dataframe(df.head())
+        st.write('숫자형 변수가 없습니다.')
 
-        numeric_columns = df.select_dtypes(include=['number']).columns.tolist()
-        if not numeric_columns:
-            st.warning('숫자형 열이 없습니다. CSV 파일에 숫자형 변수가 있어야 시각화를 할 수 있습니다.')
-        else:
-            st.subheader('시각화 설정')
-            x_axis = st.selectbox('X 축', options=numeric_columns, index=0)
-            y_axis = st.selectbox('Y 축', options=numeric_columns, index=1 if len(numeric_columns) > 1 else 0)
-            color_axis = st.selectbox('색상 변수 (선택)', options=['없음'] + numeric_columns, index=0)
-            plot_type = st.radio('그래프 유형', ['line', 'scatter', 'bar'], horizontal=True)
+    st.subheader('범주형 변수 요약')
+    categorical_df = df.select_dtypes(include=['object'])
+    if not categorical_df.empty:
+        for col in categorical_df.columns:
+            st.write(f'**{col}**: 고유값 {categorical_df[col].nunique()}개')
+            st.write(categorical_df[col].value_counts().head(5))
+    else:
+        st.write('범주형 변수가 없습니다.')
 
-            color = None if color_axis == '없음' else color_axis
-            title = f'{y_axis} vs {x_axis}'
+    st.subheader('상위 5개 데이터')
+    st.dataframe(df.head())
 
-            if plot_type == 'line':
-                fig = px.line(df, x=x_axis, y=y_axis, color=color, title=title)
-            elif plot_type == 'scatter':
-                fig = px.scatter(df, x=x_axis, y=y_axis, color=color, title=title)
-            else:
-                fig = px.bar(df, x=x_axis, y=y_axis, color=color, title=title)
-
-            st.plotly_chart(fig, use_container_width=True)
-
-            if len(numeric_columns) >= 3:
-                st.subheader('다중 변수 시계열 비교')
-                selected_cols = st.multiselect(
-                    '비교할 숫자형 변수 선택',
-                    options=numeric_columns,
-                    default=numeric_columns[:3]
-                )
-
-                if len(selected_cols) > 1:
-                    df_melt = df.reset_index().melt(
-                        id_vars=['index'],
-                        value_vars=selected_cols,
-                        var_name='variable',
-                        value_name='value',
-                    )
-                    fig2 = px.line(
-                        df_melt,
-                        x='index',
-                        y='value',
-                        color='variable',
-                        title='선택한 변수들의 비교',
-                    )
-                    st.plotly_chart(fig2, use_container_width=True)
+    if 'Rented Bike Count' in df.columns:
+        st.subheader('주요 변수 요약')
+        st.write(f'- 최대 대여 횟수: {int(df["Rented Bike Count"].max())}')
+        st.write(f'- 최소 대여 횟수: {int(df["Rented Bike Count"].min())}')
+        st.write(f'- 평균 대여 횟수: {df["Rented Bike Count"].mean():.2f}')
