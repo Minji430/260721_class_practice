@@ -1,151 +1,67 @@
 import streamlit as st
 import pandas as pd
-import math
-from pathlib import Path
+import plotly.express as px
 
-# Set the title and favicon that appear in the Browser's tab bar.
 st.set_page_config(
-    page_title='GDP dashboard',
-    page_icon=':earth_americas:', # This is an emoji shortcode. Could be a URL too.
+    page_title='CSV Plotter',
+    page_icon=':bar_chart:',
 )
 
-# -----------------------------------------------------------------------------
-# Declare some useful functions.
+st.title('CSV 파일 업로드 및 Plotly 시각화')
+st.write('CSV 파일을 업로드하면 숫자형 변수를 선택하여 Plotly 그래프로 시각화합니다.')
 
-@st.cache_data
-def get_gdp_data():
-    """Grab GDP data from a CSV file.
+uploaded_file = st.file_uploader('CSV 파일을 업로드하세요', type=['csv'])
+if uploaded_file is not None:
+    try:
+        df = pd.read_csv(uploaded_file)
+    except Exception as e:
+        st.error(f'CSV 파일을 읽는 중 오류가 발생했습니다: {e}')
+    else:
+        st.subheader('업로드된 데이터 미리보기')
+        st.dataframe(df.head())
 
-    This uses caching to avoid having to read the file every time. If we were
-    reading from an HTTP endpoint instead of a file, it's a good idea to set
-    a maximum age to the cache with the TTL argument: @st.cache_data(ttl='1d')
-    """
-
-    # Instead of a CSV on disk, you could read from an HTTP endpoint here too.
-    DATA_FILENAME = Path(__file__).parent/'data/gdp_data.csv'
-    raw_gdp_df = pd.read_csv(DATA_FILENAME)
-
-    MIN_YEAR = 1960
-    MAX_YEAR = 2022
-
-    # The data above has columns like:
-    # - Country Name
-    # - Country Code
-    # - [Stuff I don't care about]
-    # - GDP for 1960
-    # - GDP for 1961
-    # - GDP for 1962
-    # - ...
-    # - GDP for 2022
-    #
-    # ...but I want this instead:
-    # - Country Name
-    # - Country Code
-    # - Year
-    # - GDP
-    #
-    # So let's pivot all those year-columns into two: Year and GDP
-    gdp_df = raw_gdp_df.melt(
-        ['Country Code'],
-        [str(x) for x in range(MIN_YEAR, MAX_YEAR + 1)],
-        'Year',
-        'GDP',
-    )
-
-    # Convert years from string to integers
-    gdp_df['Year'] = pd.to_numeric(gdp_df['Year'])
-
-    return gdp_df
-
-gdp_df = get_gdp_data()
-
-# -----------------------------------------------------------------------------
-# Draw the actual page
-
-# Set the title that appears at the top of the page.
-'''
-# :earth_americas: GDP dashboard
-
-Browse GDP data from the [World Bank Open Data](https://data.worldbank.org/) website. As you'll
-notice, the data only goes to 2022 right now, and datapoints for certain years are often missing.
-But it's otherwise a great (and did I mention _free_?) source of data.
-'''
-
-# Add some spacing
-''
-''
-
-min_value = gdp_df['Year'].min()
-max_value = gdp_df['Year'].max()
-
-from_year, to_year = st.slider(
-    'Which years are you interested in?',
-    min_value=min_value,
-    max_value=max_value,
-    value=[min_value, max_value])
-
-countries = gdp_df['Country Code'].unique()
-
-if not len(countries):
-    st.warning("Select at least one country")
-
-selected_countries = st.multiselect(
-    'Which countries would you like to view?',
-    countries,
-    ['DEU', 'FRA', 'GBR', 'BRA', 'MEX', 'JPN'])
-
-''
-''
-''
-
-# Filter the data
-filtered_gdp_df = gdp_df[
-    (gdp_df['Country Code'].isin(selected_countries))
-    & (gdp_df['Year'] <= to_year)
-    & (from_year <= gdp_df['Year'])
-]
-
-st.header('GDP over time', divider='gray')
-
-''
-
-st.line_chart(
-    filtered_gdp_df,
-    x='Year',
-    y='GDP',
-    color='Country Code',
-)
-
-''
-''
-
-
-first_year = gdp_df[gdp_df['Year'] == from_year]
-last_year = gdp_df[gdp_df['Year'] == to_year]
-
-st.header(f'GDP in {to_year}', divider='gray')
-
-''
-
-cols = st.columns(4)
-
-for i, country in enumerate(selected_countries):
-    col = cols[i % len(cols)]
-
-    with col:
-        first_gdp = first_year[first_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-        last_gdp = last_year[last_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-
-        if math.isnan(first_gdp):
-            growth = 'n/a'
-            delta_color = 'off'
+        numeric_columns = df.select_dtypes(include=['number']).columns.tolist()
+        if not numeric_columns:
+            st.warning('숫자형 열이 없습니다. CSV 파일에 숫자형 변수가 있어야 시각화를 할 수 있습니다.')
         else:
-            growth = f'{last_gdp / first_gdp:,.2f}x'
-            delta_color = 'normal'
+            st.subheader('시각화 설정')
+            x_axis = st.selectbox('X 축', options=numeric_columns, index=0)
+            y_axis = st.selectbox('Y 축', options=numeric_columns, index=1 if len(numeric_columns) > 1 else 0)
+            color_axis = st.selectbox('색상 변수 (선택)', options=['없음'] + numeric_columns, index=0)
+            plot_type = st.radio('그래프 유형', ['line', 'scatter', 'bar'], horizontal=True)
 
-        st.metric(
-            label=f'{country} GDP',
-            value=f'{last_gdp:,.0f}B',
-            delta=growth,
-            delta_color=delta_color
-        )
+            color = None if color_axis == '없음' else color_axis
+            title = f'{y_axis} vs {x_axis}'
+
+            if plot_type == 'line':
+                fig = px.line(df, x=x_axis, y=y_axis, color=color, title=title)
+            elif plot_type == 'scatter':
+                fig = px.scatter(df, x=x_axis, y=y_axis, color=color, title=title)
+            else:
+                fig = px.bar(df, x=x_axis, y=y_axis, color=color, title=title)
+
+            st.plotly_chart(fig, use_container_width=True)
+
+            if len(numeric_columns) >= 3:
+                st.subheader('다중 변수 시계열 비교')
+                selected_cols = st.multiselect(
+                    '비교할 숫자형 변수 선택',
+                    options=numeric_columns,
+                    default=numeric_columns[:3]
+                )
+
+                if len(selected_cols) > 1:
+                    df_melt = df.reset_index().melt(
+                        id_vars=['index'],
+                        value_vars=selected_cols,
+                        var_name='variable',
+                        value_name='value',
+                    )
+                    fig2 = px.line(
+                        df_melt,
+                        x='index',
+                        y='value',
+                        color='variable',
+                        title='선택한 변수들의 비교',
+                    )
+                    st.plotly_chart(fig2, use_container_width=True)
